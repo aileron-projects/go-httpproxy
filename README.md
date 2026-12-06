@@ -4,11 +4,9 @@
 
 [![Release](https://img.shields.io/github/v/release/aileron-projects/go-httpproxy?sort=semver)](https://github.com/aileron-projects/go-httpproxy/releases)
 [![Reference](https://pkg.go.dev/badge/github.com/aileron-projects/go-httpproxy.svg)](https://pkg.go.dev/github.com/aileron-projects/go-httpproxy)
-[![DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/aileron-projects/go-httpproxy)
 [![Test](https://github.com/aileron-projects/go-httpproxy/actions/workflows/test.yaml/badge.svg)](https://github.com/aileron-projects/go-httpproxy/actions/workflows/test.yaml)
-
-[![Insights](https://badgen.net/badge/Insights/open%2Fsource%2Finsights/cyan)](https://deps.dev/go/github.com%2Faileron-projects%2Fgo-httpproxy)
-[![Insights](https://badgen.net/badge/Insights/OSS%2FInsight/orange)](https://ossinsight.io/analyze/aileron-projects/go-httpproxy)
+[![Wiki](https://img.shields.io/badge/-DeepWiki-grey?logo=github)](https://deepwiki.com/aileron-projects/go-httpproxy)
+[![Insights](https://img.shields.io/badge/-OSS%20Insights-grey?logo=github)](https://deps.dev/go/github.com%2Faileron-projects%2Fgo-httpproxy)
 
 </div>
 
@@ -18,130 +16,127 @@
 
 ## Features
 
-- Reverse proxy handler.
-- Custom error handler
-- No panics (unlike net/http/httputil.ReverseProxy).
-- Proxy streaming requests and responses.
-  - **WebSocket** is supported
-  - **SSE (Server Sent Event)** is supported
-  - And more
-- 101 protocol upgrade support
+- Reverse proxy as a plain `http.Handler`
+- Hooks before and after the round trip to rewrite requests and responses
+- Custom error handler. Errors are passed to it instead of panicking
+  (unlike `net/http/httputil.ReverseProxy`, which panics with `http.ErrAbortHandler`)
+- Streaming of requests and responses, including **SSE**, gRPC, NDJSON and chunked responses
+- Protocol upgrades (`101 Switching Protocols`) such as **WebSocket**
+- Helpers for `Forwarded`, `X-Forwarded-*` and `Via` headers
 
-## Usages
+## Installation
 
-The basic `Proxy` struct.
-It implements http.Handler interface.
-
-```go
-// Proxy is an HTTP proxy.
-// It implements [net/http.Handler].
-type Proxy struct {
-    // The transport used to perform proxy requests.
-    // If nil, [net/http.DefaultTransport] is used.
-    Transport http.RoundTripper
-    // PreRoundTrip is called just before roundtrip.
-    // In request must not be modified in the function.
-    // Out request can be modified in the function.
-    // PreRoundTrip can be used for rewriting request url
-    // or changing request context and so on.
-    // Proxy stops proceeding the request when PreRoundTrip
-    // returns non-nil error and calls ErrorHandler.
-    PreRoundTrip func(*ProxyRequest) error
-    // PostRoundTrip is called just after roundtrip.
-    // The given response is the response from backend.
-    // In and Out requests must not be modified in PostRoundTrip.
-    // In holds the frontend-side request and response.
-    // Out holds the backend-side request and response.
-    PostRoundTrip func(*In, *Out) error
-    // ErrorHandler is the optional error handler.
-    // If non-nil, any errors occurred while proxying is given.
-    // If nil, a default error handler is used.
-    // The ResponseWriter will be nil when response is not writable.
-    ErrorHandler func(http.ResponseWriter, *http.Request, *Error)
-}
-
-func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request)
-func (p *Proxy) handleError(w http.ResponseWriter, r *http.Request, err *Error)
+```sh
+go get github.com/aileron-projects/go-httpproxy
 ```
 
-### Built-in round-robin proxy
+Requires Go 1.26 or later (see [go.mod](./go.mod)).
 
-This example shows how to use built-in simple round-robin proxy.
+## Quick start
+
+`NewProxy` returns a proxy that balances requests over the given targets by round-robin.
 
 ```go
 proxy, err := httpproxy.NewProxy("http://localhost:8081/", "http://localhost:8082/")
 if err != nil {
-    panic(err)
+    log.Fatal(err)
 }
 
 log.Println("proxy server is listening at: localhost:8080")
-if err := http.ListenAndServe(":8080", proxy); err != nil && err != http.ErrServerClosed {
-    panic(err)
+if err := http.ListenAndServe(":8080", proxy); err != nil {
+    log.Fatal(err)
 }
 ```
 
-### Rewrite request target
+The proxy also sets `Via`, `Forwarded` and `X-Forwarded-*` headers on the backend request.
 
-To change the proxy targets, or proxy bachends, use `PreRoundTrip` hook.
+## Usage
 
-Target urls, request context and request body and other request info can be modified.
+### The `Proxy` struct
+
+`Proxy` implements `http.Handler`. All fields are optional.
+
+| Field           | Description                                                        |
+| :-------------- | :----------------------------------------------------------------- |
+| `Transport`     | `http.RoundTripper` for backend requests. Defaults to `http.DefaultTransport`. |
+| `PreRoundTrip`  | Called before the round trip. Modify `ProxyRequest.Out` here (URL, headers, context, ...). |
+| `PostRoundTrip` | Called after the round trip. Modify the backend response `Out.Res` here. |
+| `ErrorHandler`  | Handles errors while proxying. Defaults to responding `502 Bad Gateway`. |
+
+Returning a non-nil error from a hook stops proxying and calls `ErrorHandler`.
+See [GoDoc](https://pkg.go.dev/github.com/aileron-projects/go-httpproxy#Proxy) for details.
+
+### Rewrite the request
+
+Use `PreRoundTrip` to choose the backend and set forwarding headers.
+`RewriteURL` replaces the scheme and host, and joins the path and query with the template URL.
 
 ```go
-target, _ := url.Parse("http://localhost:9999")
+target, _ := url.Parse("http://localhost:9999/api")
 
-proxy := &Proxy{
-    PreRoundTrip: func(pr *ProxyRequest) error {
-        httpproxy.RewriteURL(pr.Out.URL, target)
+proxy := &httpproxy.Proxy{
+    PreRoundTrip: func(pr *httpproxy.ProxyRequest) error {
+        // pr.In is the client request (read only). pr.Out is the backend request.
+        httpproxy.RewriteURL(pr.Out.URL, target) // /foo -> http://localhost:9999/api/foo
         httpproxy.SetForwardedHeader(pr.In, pr.Out.Header)
         httpproxy.SetXForwardedHeaders(pr.In, pr.Out.Header)
         return nil
-    }
+    },
+}
+```
+
+### Modify the response
+
+Use `PostRoundTrip` to inspect or modify the backend response before it is sent to the client.
+
+```go
+proxy.PostRoundTrip = func(in *httpproxy.In, out *httpproxy.Out) error {
+    out.Res.Header.Del("Server")
+    return nil
 }
 ```
 
 ### Custom error handler
 
-Use `ErrorHandler` of the Proxy object.
-
-For example:
+`Error.Cause` tells where the error occurred (e.g. `ErrPreRoundTrip`, `ErrRoundTrip`, `ErrClientCanceled`).
+When the response has already been written, `w` is nil and `Writable()` returns false.
 
 ```go
-target, _ := url.Parse("http://localhost:9999")
-proxy := &httpproxy.Proxy{
-    PreRoundTrip: func(pr *httpproxy.ProxyRequest) error {
-        httpproxy.RewriteURL(pr.Out.URL, target)
-        return nil
-    },
-    ErrorHandler: func(w http.ResponseWriter, r *http.Request, err *httpproxy.Error) {
-        log.Println("ERROR:", err)
-        if w == nil || !err.Writable() {
-            return
-        }
-        var status int
-        switch err.Cause {
-        case httpproxy.ErrPreRoundTrip, httpproxy.ErrPostRoundTrip:
-            status = http.StatusInternalServerError
-        case httpproxy.ErrRoundTrip:
-            fallthrough
-        default:
-            status = http.StatusBadGateway
-        }
-        w.WriteHeader(status)
-        _, _ = w.Write([]byte(http.StatusText(status)))
-    },
+proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err *httpproxy.Error) {
+    log.Println("ERROR:", err)
+    if w == nil || !err.Writable() {
+        return // Response already started. Cannot write an error response.
+    }
+    status := http.StatusBadGateway
+    if errors.Is(err.Cause, httpproxy.ErrPreRoundTrip) || errors.Is(err.Cause, httpproxy.ErrPostRoundTrip) {
+        status = http.StatusInternalServerError
+    }
+    http.Error(w, http.StatusText(status), status)
 }
 ```
 
+### Streaming
+
+Responses are flushed to the client on every write when the content length is unknown,
+the response is chunked, or the media type is listed in `httpproxy.StreamTypes`
+(e.g. `text/event-stream`, `application/grpc`).
+Append to `StreamTypes` at initialization to treat other media types as streams.
+
 ## Docs & Examples
 
-- GoDoc: <https://pkg.go.dev/github.com/aileron-projects/go-httpproxy>
-- Examples:
-  - [examples/rest/](./examples/rest/): an example of proxying rest apis
-  - [examples/sse/](./examples/sse/): an example of proxying sse
-  - [examples/websocket/](./examples/websocket/): an example of proxying websocket
-  - [examples/external-service/](./examples/external-service/): an example of proxying request to external apis
-  - [examples/error-handler/](./examples/error-handler/): an example of custom error handling
+- [GoDoc](https://pkg.go.dev/github.com/aileron-projects/go-httpproxy)
+- [examples/rest/](./examples/rest/): proxy REST APIs
+- [examples/sse/](./examples/sse/): proxy Server-Sent Events
+- [examples/websocket/](./examples/websocket/): proxy WebSocket
+- [examples/external-service/](./examples/external-service/): proxy to external APIs
+- [examples/error-handler/](./examples/error-handler/): custom error handling
+
+Run an example with `go run ./examples/<name>/`, then access `localhost:8080`.
 
 ## References
 
 - [net/http/httputil](https://pkg.go.dev/net/http/httputil)
+
+## License
+
+[Apache License 2.0](./LICENSE)
