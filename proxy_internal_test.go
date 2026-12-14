@@ -311,8 +311,9 @@ type testConn struct {
 	net.Conn
 	closeErr error
 
-	closed  bool
-	content bytes.Buffer
+	closed      bool
+	writeClosed bool
+	content     bytes.Buffer
 }
 
 func (c *testConn) Read(b []byte) (n int, err error) {
@@ -326,6 +327,11 @@ func (c *testConn) Write(b []byte) (n int, err error) {
 func (c *testConn) Close() error {
 	c.closed = true
 	return c.closeErr
+}
+
+func (c *testConn) CloseWrite() error {
+	c.writeClosed = true
+	return nil
 }
 
 type testHijackResponse struct {
@@ -342,10 +348,21 @@ func (r *testHijackResponse) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 type readWriteCloser struct {
 	io.Reader
 	io.Writer
+	writeClosed bool
 }
 
 func (rwc *readWriteCloser) Close() error {
 	return nil
+}
+
+func (rwc *readWriteCloser) CloseWrite() error {
+	rwc.writeClosed = true
+	return nil
+}
+
+// noHalfCloseRWC hides CloseWrite of the inner ReadWriteCloser.
+type noHalfCloseRWC struct {
+	io.ReadWriteCloser
 }
 
 func TestHandleUpgradeResponse(t *testing.T) {
@@ -364,6 +381,27 @@ func TestHandleUpgradeResponse(t *testing.T) {
 		tester.AssertEqualErr(t, (*Error)(nil), err)
 		tester.AssertEqual(t, "foo", buf.String())
 		tester.AssertEqual(t, "bar", conn.content.String())
+		tester.AssertEqual(t, true, conn.writeClosed) // EOF from back is propagated to front.
+		tester.AssertEqual(t, true, body.writeClosed) // EOF from front is propagated to back.
+	})
+	t.Run("half close not supported", func(t *testing.T) {
+		respRW := bufio.NewReadWriter(nil, bufio.NewWriter(&bytes.Buffer{}))
+		conn := &testConn{Reader: strings.NewReader("foo")}
+		rw := &testHijackResponse{ResponseWriter: httptest.NewRecorder(), conn: conn, rw: respRW}
+
+		req := &http.Request{Header: http.Header{"Connection": {"Upgrade"}, "Upgrade": {"test"}}}
+		pr, pw := io.Pipe() // Back never sends data nor EOF.
+		t.Cleanup(func() { _ = pw.Close() })
+		var buf bytes.Buffer
+		body := &noHalfCloseRWC{&readWriteCloser{Reader: pr, Writer: &buf}}
+		res := &http.Response{Header: http.Header{"Connection": {"Upgrade"}, "Upgrade": {"test"}}, Body: body}
+
+		// Front reaches EOF but back cannot be half-closed.
+		// handleUpgradeResponse must return without waiting for the back.
+		err := handleUpgradeResponse(rw, req, res)
+		tester.AssertEqualErr(t, (*Error)(nil), err)
+		tester.AssertEqual(t, "foo", buf.String())
+		tester.AssertEqual(t, true, conn.closed)
 	})
 	t.Run("upgrade not match", func(t *testing.T) {
 		respRW := bufio.NewReadWriter(nil, bufio.NewWriter(&bytes.Buffer{}))
@@ -469,7 +507,6 @@ func TestHandleUpgradeResponse(t *testing.T) {
 		err := handleUpgradeResponse(rw, req, res)
 		tester.AssertEqualErr(t, &Error{Cause: ErrBidirectionalCom}, err)
 		tester.AssertEqual(t, "f", buf.String())
-		tester.AssertEqual(t, "bar", conn.content.String())
 	})
 	t.Run("copy back to front error", func(t *testing.T) {
 		respRW := bufio.NewReadWriter(nil, bufio.NewWriter(&bytes.Buffer{}))
@@ -482,9 +519,7 @@ func TestHandleUpgradeResponse(t *testing.T) {
 		res := &http.Response{Header: http.Header{"Connection": {"Upgrade"}, "Upgrade": {"test"}}, Body: body}
 
 		err := handleUpgradeResponse(rw, req, res)
-		_ = err
 		tester.AssertEqualErr(t, &Error{Cause: ErrBidirectionalCom}, err)
-		tester.AssertEqual(t, "foo", buf.String())
 		tester.AssertEqual(t, "b", conn.content.String())
 	})
 }

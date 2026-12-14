@@ -2,10 +2,12 @@ package httpproxy_test
 
 import (
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/aileron-projects/go-httpproxy"
 	"github.com/aileron-projects/go-tester"
@@ -304,4 +306,28 @@ func TestProxyIncompleteResponse(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestProxyUpgradeBackendClose checks that the client receives EOF
+// when the backend closes an upgraded connection.
+func TestProxyUpgradeBackendClose(t *testing.T) {
+	t.Parallel()
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		conn, _, _ := http.NewResponseController(w).Hijack()
+		_, _ = conn.Write([]byte("HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: test\r\n\r\nbye"))
+		_ = conn.Close()
+	}))
+	defer backend.Close()
+	proxy, _ := httpproxy.NewProxy(backend.URL)
+	front := httptest.NewServer(proxy)
+	defer front.Close()
+
+	conn, err := net.Dial("tcp", front.Listener.Addr().String())
+	tester.AssertEqual(t, nil, err)
+	defer func() { _ = conn.Close() }()
+	_, _ = conn.Write([]byte("GET / HTTP/1.1\r\nHost: test\r\nConnection: Upgrade\r\nUpgrade: test\r\n\r\n"))
+	_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+	b, err := io.ReadAll(conn) // Must reach EOF before the deadline.
+	tester.AssertEqual(t, nil, err)
+	tester.AssertEqual(t, true, strings.HasSuffix(string(b), "bye"))
 }

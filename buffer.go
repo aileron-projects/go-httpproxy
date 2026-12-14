@@ -31,16 +31,13 @@ var pool = sync.Pool{
 	},
 }
 
-// copyBuf copies from src to dst.
-// The resulting error, which may be nil, is sent to errChan.
-// errChan should be a buffered channel to avoid deadlocks.
-//
-//	errChan := make(chan error, 1)
-func copyBuf(dst io.Writer, src io.Reader, errChan chan<- error) {
+// copyBuf copies from src to dst using a pooled buffer.
+// It returns nil when src reached EOF.
+func copyBuf(dst io.Writer, src io.Reader) error {
 	buf := *pool.Get().(*[]byte)
 	defer pool.Put(&buf)
 	_, err := io.CopyBuffer(dst, src, buf)
-	errChan <- err
+	return err
 }
 
 // copyResponseBody copies proxy response body.

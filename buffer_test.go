@@ -17,28 +17,25 @@ func TestCopyBuf(t *testing.T) {
 	t.Run("no error", func(t *testing.T) {
 		var dst bytes.Buffer
 		src := strings.NewReader("test")
-		errChan := make(chan error, 1)
-		copyBuf(&dst, src, errChan)
+		gotErr := copyBuf(&dst, src)
 		tester.AssertEqual(t, "test", dst.String())
-		tester.AssertEqual(t, nil, <-errChan)
+		tester.AssertEqual(t, nil, gotErr)
 	})
 	t.Run("read error", func(t *testing.T) {
 		err := errors.New("read error")
 		var dst bytes.Buffer
 		src := tester.NewMaxReader(strings.NewReader("test"), 3, err)
-		errChan := make(chan error, 1)
-		copyBuf(&dst, src, errChan)
+		gotErr := copyBuf(&dst, src)
 		tester.AssertEqual(t, "tes", dst.String())
-		tester.AssertEqual(t, err, <-errChan)
+		tester.AssertEqual(t, err, gotErr)
 	})
 	t.Run("write error", func(t *testing.T) {
-		err := errors.New("wite error")
+		err := errors.New("write error")
 		dst := tester.NewMaxWriter(3, err)
 		src := strings.NewReader("test")
-		errChan := make(chan error, 1)
-		copyBuf(dst, src, errChan)
+		gotErr := copyBuf(dst, src)
 		tester.AssertEqual(t, "tes", dst.String())
-		tester.AssertEqual(t, err, <-errChan)
+		tester.AssertEqual(t, err, gotErr)
 	})
 }
 
