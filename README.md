@@ -86,6 +86,22 @@ proxy := &httpproxy.Proxy{
 }
 ```
 
+`RewriteURL` does not normalize the path, in the same way as `net/http/httputil.ReverseProxy`.
+For example, `/../secret` is sent to the backend as `/api/../secret`.
+
+`SetForwardedHeader`, `SetXForwardedHeaders` and `SetViaHeader` append their values to
+the headers sent by the client, as the RFCs require for proxies behind other proxies.
+Only the last value, which is set by this proxy, is trustworthy.
+When the proxy is the edge and receives requests directly from clients,
+delete the client's headers before setting them.
+
+```go
+pr.Out.Header.Del("Forwarded")
+pr.Out.Header.Del("X-Forwarded-For")
+httpproxy.SetForwardedHeader(pr.In, pr.Out.Header)
+httpproxy.SetXForwardedHeaders(pr.In, pr.Out.Header)
+```
+
 ### Modify the response
 
 Use `PostRoundTrip` to inspect or modify the backend response before it is sent to the client.

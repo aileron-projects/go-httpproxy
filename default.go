@@ -44,6 +44,9 @@ func NewProxy(targets ...string) (*Proxy, error) {
 // RewriteURL rewrites the target URL using the template URL tpl.
 // The scheme, user info, host and fragment are replaced with those of tpl,
 // and the path and query are joined with those of tpl.
+// The path is not normalized. For example, "/../secret" joined with "/api"
+// becomes "/api/../secret". It does not guarantee that the resulting path
+// stays under the path of tpl.
 func RewriteURL(target, tpl *url.URL) {
 	target.Scheme = tpl.Scheme
 	target.User = tpl.User

@@ -31,6 +31,11 @@ func TestError(t *testing.T) {
 		msg := err.Error()
 		tester.AssertEqual(t, "go-httpproxy/httpproxy: EOF. detail [unexpected EOF]", msg)
 	})
+	t.Run("error message without cause", func(t *testing.T) {
+		err := &Error{Inner: io.EOF}
+		msg := err.Error() // Must not panic.
+		tester.AssertEqual(t, "go-httpproxy/httpproxy: unknown error [EOF]", msg)
+	})
 	t.Run("nil error", func(t *testing.T) {
 		var err *Error
 		tester.AssertEqual(t, false, err.Is(nil))

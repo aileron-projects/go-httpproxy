@@ -63,7 +63,7 @@ func TestCopyResponseBody(t *testing.T) {
 		rec := httptest.NewRecorder()
 		w := &testResponse{ResponseWriter: rec}
 		res := &http.Response{ContentLength: -1, Body: newTestBody()}
-		copyResponseBody(w, res)
+		_, _ = copyResponseBody(w, res)
 		tester.AssertEqual(t, true, w.flushed)
 		tester.AssertEqual(t, "test", w.body.String())
 	})
@@ -74,18 +74,15 @@ func TestCopyResponseBody(t *testing.T) {
 			Header: http.Header{"Content-Type": {"text/event-stream"}},
 			Body:   newTestBody(),
 		}
-		copyResponseBody(w, res)
+		_, _ = copyResponseBody(w, res)
 		tester.AssertEqual(t, true, w.flushed)
 		tester.AssertEqual(t, "test", w.body.String())
 	})
-	t.Run("chunked", func(t *testing.T) {
+	t.Run("chunked transfer encoding", func(t *testing.T) {
 		rec := httptest.NewRecorder()
 		w := &testResponse{ResponseWriter: rec}
-		res := &http.Response{ContentLength: 0,
-			Header: http.Header{"Transfer-Encoding": {"chunked"}},
-			Body:   newTestBody(),
-		}
-		copyResponseBody(w, res)
+		res := &http.Response{ContentLength: 0, TransferEncoding: []string{"chunked"}, Body: newTestBody()}
+		_, _ = copyResponseBody(w, res)
 		tester.AssertEqual(t, true, w.flushed)
 		tester.AssertEqual(t, "test", w.body.String())
 	})
@@ -93,7 +90,7 @@ func TestCopyResponseBody(t *testing.T) {
 		rec := httptest.NewRecorder()
 		w := &testResponse{ResponseWriter: rec}
 		res := &http.Response{Body: newTestBody()}
-		copyResponseBody(w, res)
+		_, _ = copyResponseBody(w, res)
 		tester.AssertEqual(t, false, w.flushed)
 		tester.AssertEqual(t, "test", w.body.String())
 	})

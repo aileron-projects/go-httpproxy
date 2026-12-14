@@ -32,46 +32,39 @@ func main() {
 }
 
 func sseHandler(w http.ResponseWriter, r *http.Request) {
-	flusher, _ := w.(http.Flusher)
+	rc := http.NewResponseController(w)
 
 	// Set response headers.
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
-	w.Header().Set("Connection", "keep-alive")
-	w.Header().Set("Transfer-Encoding", "identity")
 
-	// Flush before sending the body.
-	flusher.Flush()
-
-	done := make(chan struct{})
-	go func() {
-		fmt.Fprintf(w, "Hello !!\n")
-
-		for range 30 {
-			select {
-			case <-r.Context().Done():
-				return
-			case <-time.After(time.Second):
-			}
-
-			n, err := fmt.Fprintf(w, "It's %s\n", time.Now().Format(http.TimeFormat))
-			if n > 0 {
-				flusher.Flush()
-			}
-			if err != nil {
-				panic(err)
-			}
+	// write writes a message and flushes it to the client immediately.
+	write := func(format string, a ...any) error {
+		if _, err := fmt.Fprintf(w, format, a...); err != nil {
+			return err
 		}
-
-		fmt.Fprintf(w, "Goodbye !!\n")
-		flusher.Flush()
-		close(done)
-	}()
-
-	select {
-	case <-r.Context().Done():
-		log.Println("client closed connection")
-	case <-done:
-		log.Println("done!!")
+		return rc.Flush()
 	}
+
+	if err := write("Hello !!\n"); err != nil {
+		log.Println(err)
+		return
+	}
+	for range 30 {
+		select {
+		case <-r.Context().Done():
+			log.Println("client closed connection")
+			return
+		case <-time.After(time.Second):
+		}
+		if err := write("It's %s\n", time.Now().Format(http.TimeFormat)); err != nil {
+			log.Println(err)
+			return
+		}
+	}
+	if err := write("Goodbye !!\n"); err != nil {
+		log.Println(err)
+		return
+	}
+	log.Println("done!!")
 }

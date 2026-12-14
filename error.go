@@ -38,7 +38,12 @@ func (e *Error) Unwrap() error {
 }
 
 func (e *Error) Error() string {
-	s := "go-httpproxy/httpproxy: " + e.Cause.Error()
+	s := "go-httpproxy/httpproxy: "
+	if e.Cause != nil {
+		s += e.Cause.Error()
+	} else {
+		s += "unknown error"
+	}
 	if e.Detail != "" {
 		s += ". " + e.Detail
 	}

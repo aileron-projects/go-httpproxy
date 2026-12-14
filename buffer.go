@@ -6,8 +6,6 @@ import (
 	"net/http"
 	"slices"
 	"sync"
-
-	"golang.org/x/net/http/httpguts"
 )
 
 // StreamTypes is the list of media types
@@ -51,8 +49,13 @@ func copyResponseBody(w http.ResponseWriter, res *http.Response) (readErr, write
 	switch {
 	case res.ContentLength < 0:
 		dst = withImmediateFlushWriter(w) // Any streaming type response.
-	case httpguts.HeaderValuesContainsToken(res.Header["Transfer-Encoding"], "chunked"):
-		dst = withImmediateFlushWriter(w) // Chunked response.
+	case slices.Contains(res.TransferEncoding, "chunked"):
+		// Chunked response.
+		// net/http moves the Transfer-Encoding header to res.TransferEncoding
+		// and sets ContentLength to -1 for chunked responses,
+		// so they are usually handled by the case above.
+		// This case makes the handling of chunked responses explicit.
+		dst = withImmediateFlushWriter(w)
 	default:
 		mt, _, _ := mime.ParseMediaType(res.Header.Get("Content-Type"))
 		if slices.Contains(StreamTypes, mt) {

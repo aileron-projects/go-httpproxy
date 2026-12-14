@@ -20,7 +20,8 @@ type ProxyRequest struct {
 	In *http.Request
 	// Out is the request which will be sent by the proxy.
 	// In other words, it is the request to backend.
-	// The PreRoundTrip function may modify or replace this request.
+	// The PreRoundTrip function may modify or replace this request,
+	// but must not set it to nil.
 	// Hop-by-hop headers are removed from this request
 	// before PreRoundTrip is called.
 	Out *http.Request
@@ -42,7 +43,7 @@ type Out struct {
 	// Req must not be modified.
 	Req *http.Request
 	// Res is the backend-side response.
-	// Res can be modified.
+	// Res can be modified or replaced, but must not be set to nil.
 	Res *http.Response
 }
 
@@ -106,8 +107,8 @@ func (p *Proxy) handleError(w http.ResponseWriter, r *http.Request, err *Error) 
 
 func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	outReq := newProxyRequest(r)
-	if outReq.Body != nil {
-		defer outReq.Body.Close()
+	if body := outReq.Body; body != nil {
+		defer func() { _ = body.Close() }()
 	}
 
 	// Pre-round-trip hook.
@@ -121,7 +122,7 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		outReq = pr.Out // Request may be changed.
 		bodyAfter := outReq.Body
 		if bodyAfter != nil && bodyAfter != bodyBefore { // Check if the request body was replaced.
-			defer bodyAfter.Close() // Close replaced request body.
+			defer func() { _ = bodyAfter.Close() }() // Close replaced request body.
 		}
 	}
 
@@ -135,7 +136,8 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		p.handleError(w, r, &Error{Inner: err, Cause: ErrRoundTrip})
 		return
 	}
-	defer outRes.Body.Close()
+	resBody := outRes.Body // Capture now. outRes.Body may be changed later.
+	defer func() { _ = resBody.Close() }()
 
 	// Post-round-trip hook.
 	if postRT := p.PostRoundTrip; postRT != nil {
@@ -149,7 +151,7 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		outRes = out.Res // Response may be changed.
 		bodyAfter := outRes.Body
 		if bodyAfter != nil && bodyAfter != bodyBefore { // Check if the response body was replaced.
-			defer bodyAfter.Close() // Close replaced response body.
+			defer func() { _ = bodyAfter.Close() }() // Close replaced response body.
 		}
 	}
 
@@ -272,7 +274,7 @@ func handleUpgradeResponse(inRes http.ResponseWriter, outReq *http.Request, outR
 			Detail: "101 switching protocols response with non-writable body (" + fmt.Sprintf("%T", outRes.Body) + ")",
 		}
 	}
-	defer backConn.Close() // Ensure close.
+	defer func() { _ = backConn.Close() }() // Ensure close.
 
 	// Ensure that the cancellation of a request closes the backend.
 	// See issue https://golang.org/issue/35559.
@@ -283,7 +285,7 @@ func handleUpgradeResponse(inRes http.ResponseWriter, outReq *http.Request, outR
 		case <-outReq.Context().Done():
 		case <-backConnCloseCh:
 		}
-		backConn.Close()
+		_ = backConn.Close()
 	}()
 
 	frontConn, brw, err := http.NewResponseController(inRes).Hijack()
@@ -294,11 +296,11 @@ func handleUpgradeResponse(inRes http.ResponseWriter, outReq *http.Request, outR
 			Detail: "can't switch protocols using non-Hijacker ResponseWriter (" + fmt.Sprintf("%T", inRes) + ")",
 		}
 	}
-	defer frontConn.Close() // Ensure close.
+	defer func() { _ = frontConn.Close() }() // Ensure close.
 
 	copyHeaders(inRes.Header(), outRes.Header)
 
-	resp := outRes               // Shallow copy response to generate a response.
+	resp := *outRes              // Shallow copy so that outRes is not modified.
 	resp.Header = inRes.Header() // Headers to be responded.
 	resp.Body = nil              // Avoid writing body. We copy using frontConn and backConn.
 	if err := resp.Write(brw); err != nil {

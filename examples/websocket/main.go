@@ -1,6 +1,7 @@
 package main
 
 import (
+	"embed"
 	"fmt"
 	"log"
 	"net/http"
@@ -9,6 +10,12 @@ import (
 	"github.com/aileron-projects/go-httpproxy"
 	"golang.org/x/net/websocket"
 )
+
+// static contains only the client page so that
+// the file server does not expose other files.
+//
+//go:embed index.html
+var static embed.FS
 
 func main() {
 	// Run WebSocket server as backend.
@@ -29,42 +36,39 @@ func main() {
 	log.Println("proxy server is listening at: localhost:8080")
 	mux := &http.ServeMux{}
 	mux.Handle("/ws", proxy)
-	mux.Handle("/", http.FileServer(http.Dir("./")))
+	mux.Handle("/", http.FileServerFS(static))
 	if err := http.ListenAndServe(":8080", mux); err != nil && err != http.ErrServerClosed {
 		panic(err)
 	}
 }
 
 func websocketHandler(ws *websocket.Conn) {
-	defer ws.Close()
+	defer func() { _ = ws.Close() }() // Closing ws also stops the receiving goroutine.
 
-	err := websocket.Message.Send(ws, "Hello!! This is a WebSocket server!!")
-	if err != nil {
-		panic(err)
+	if err := websocket.Message.Send(ws, "Hello!! This is a WebSocket server!!"); err != nil {
+		log.Println(err)
+		return
 	}
 
+	// Receive messages from the client and echo them back.
+	// Only this goroutine closes done.
 	done := make(chan struct{})
-
-	// Receive message from client.
 	go func() {
+		defer close(done)
 		for {
 			msg := ""
-			err = websocket.Message.Receive(ws, &msg)
-			if err != nil {
+			if err := websocket.Message.Receive(ws, &msg); err != nil {
 				log.Println(err)
-				close(done)
 				return
 			}
-			err := websocket.Message.Send(ws, "Your message arrived: "+msg)
-			if err != nil {
+			if err := websocket.Message.Send(ws, "Your message arrived: "+msg); err != nil {
 				log.Println(err)
-				close(done)
 				return
 			}
 		}
 	}()
 
-	// Send message to client.
+	// Send the current time to the client every second.
 	for {
 		select {
 		case <-ws.Request().Context().Done():
@@ -73,11 +77,9 @@ func websocketHandler(ws *websocket.Conn) {
 			return
 		case <-time.After(time.Second):
 		}
-		err := websocket.Message.Send(ws, fmt.Sprintf("It's %s\n", time.Now().Format(http.TimeFormat)))
-		if err != nil {
+		if err := websocket.Message.Send(ws, fmt.Sprintf("It's %s\n", time.Now().Format(http.TimeFormat))); err != nil {
 			log.Println(err)
-			close(done)
-			break
+			return
 		}
 	}
 }

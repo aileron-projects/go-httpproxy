@@ -47,6 +47,7 @@ func (h httpHeader) Values(key string) []string {
 // proto and by are expected to be in the following format.
 // If by is empty, the default "go-httpproxy" is used.
 // Setting h["Via"]=nil prevents SetViaHeader from populating the Via header.
+// If the request already has Via headers, the new value is appended to them.
 //
 //	proto = received-protocol = [ protocol-name "/" ] protocol-version
 //	by = received-by = pseudonym [ ":" port ]
@@ -69,6 +70,13 @@ func SetViaHeader(r *http.Request, h http.Header, proto, by string) {
 // Forwarded header is defined in RFC7239.
 // Setting h["Forwarded"]=nil prevents SetForwardedHeader from
 // populating the Forwarded header.
+//
+// If the request already has Forwarded headers, the new element is appended
+// to them as RFC7239 requires. Values before the appended one are sent by
+// the client or upstream proxies and can be spoofed. Only the last element,
+// which is set by this function, is trustworthy unless the upstream proxies are trusted.
+// When the proxy receives requests directly from untrusted clients,
+// delete the header with h.Del("Forwarded") before calling this function.
 //
 // References:
 //   - https://go.dev/src/net/http/httputil/reverseproxy.go
@@ -101,6 +109,14 @@ func SetForwardedHeader(r *http.Request, h http.Header) {
 // X-Forwarded-Port and X-Forwarded-Proto headers to the given h.
 // Setting h["X-Forwarded-XXX"]=nil prevents SetXForwardedHeaders from
 // populating the X-Forwarded-XXX header.
+//
+// If the request already has X-Forwarded-For headers, the client IP is appended
+// to them. Values before the appended one are sent by the client or upstream proxies
+// and can be spoofed. Only the last value, which is set by this function,
+// is trustworthy unless the upstream proxies are trusted.
+// When the proxy receives requests directly from untrusted clients,
+// delete the header with h.Del("X-Forwarded-For") before calling this function.
+// X-Forwarded-Host, X-Forwarded-Port and X-Forwarded-Proto are overwritten.
 //
 // References:
 //   - https://go.dev/src/net/http/httputil/reverseproxy.go

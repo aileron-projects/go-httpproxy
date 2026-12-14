@@ -10,8 +10,11 @@ This directory provides an example of proxying WebSocket connections.
 ## Run
 
 ```sh
-go run ./main.go
+go run .
 ```
+
+The client page is embedded into the binary, so it can also be run from the repository root
+with `go run ./examples/websocket/`.
 
 This runs the following servers.
 
