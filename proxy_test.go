@@ -216,11 +216,92 @@ func TestProxy(t *testing.T) {
 			},
 		}
 		resp := httptest.NewRecorder()
-		proxy.ServeHTTP(resp, req)
+		func() {
+			// ResponseRecorder is not a Hijacker, so the proxy panics to abort the response.
+			defer func() {
+				tester.AssertEqual(t, any(http.ErrAbortHandler), recover())
+			}()
+			proxy.ServeHTTP(resp, req)
+		}()
 		tester.AssertEqual(t, http.StatusOK, resp.Result().StatusCode)
 		tester.AssertEqual(t, "foo", resp.Header().Get("Test"))
 		tester.AssertEqual(t, "resp", resp.Body.String())
-		tester.AssertEqual(t, httpproxy.ErrWriteResponse, got.Cause)
+		tester.AssertEqual(t, httpproxy.ErrReadResponse, got.Cause)
 		tester.AssertEqual(t, false, got.Writable())
 	})
+}
+
+// TestProxyIncompleteResponse checks that the client can detect
+// a response whose body was cut off by the backend.
+func TestProxyIncompleteResponse(t *testing.T) {
+	t.Parallel()
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("partial-"))
+		_ = http.NewResponseController(w).Flush()
+		if r.URL.Path == "/complete" {
+			_, _ = w.Write([]byte("complete"))
+			return
+		}
+		panic(http.ErrAbortHandler) // Cut off the chunked response.
+	}))
+	t.Cleanup(backend.Close) // Subtests run in parallel after this function returns.
+
+	newProxy := func(t *testing.T, errs chan<- *httpproxy.Error) *httpproxy.Proxy {
+		t.Helper()
+		proxy, err := httpproxy.NewProxy(backend.URL)
+		tester.AssertEqual(t, nil, err)
+		proxy.ErrorHandler = func(w http.ResponseWriter, _ *http.Request, err *httpproxy.Error) {
+			if w != nil {
+				t.Errorf("unexpected writable error: %v", err)
+			}
+			errs <- err
+		}
+		return proxy
+	}
+
+	testCases := map[string]struct {
+		http2 bool
+	}{
+		"HTTP/1.1": {http2: false},
+		"HTTP/2":   {http2: true},
+	}
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			errs := make(chan *httpproxy.Error, 1)
+			front := httptest.NewUnstartedServer(newProxy(t, errs))
+			front.EnableHTTP2 = tc.http2
+			front.StartTLS()
+			defer front.Close()
+			client := front.Client()
+
+			// Incomplete response must result in an error on the client side.
+			res, err := client.Get(front.URL + "/incomplete")
+			tester.AssertEqual(t, nil, err)
+			tester.AssertEqual(t, http.StatusOK, res.StatusCode)
+			tester.AssertEqual(t, tc.http2, res.ProtoMajor == 2)
+			b, err := io.ReadAll(res.Body)
+			_ = res.Body.Close()
+			tester.AssertEqual(t, "partial-", string(b))
+			if err == nil {
+				t.Fatal("expected an error when reading the incomplete body, got nil")
+			}
+			got := <-errs
+			tester.AssertEqual(t, httpproxy.ErrReadResponse, got.Cause)
+			tester.AssertEqual(t, false, got.Writable())
+
+			// Complete response must not be affected.
+			res, err = client.Get(front.URL + "/complete")
+			tester.AssertEqual(t, nil, err)
+			b, err = io.ReadAll(res.Body)
+			_ = res.Body.Close()
+			tester.AssertEqual(t, nil, err)
+			tester.AssertEqual(t, "partial-complete", string(b))
+			select {
+			case got := <-errs:
+				t.Fatalf("unexpected error: %v", got)
+			default:
+			}
+		})
+	}
 }

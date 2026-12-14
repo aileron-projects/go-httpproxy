@@ -160,6 +160,45 @@ type nonFlushResponse struct {
 	http.ResponseWriter
 }
 
+// errWriteResponse is a ResponseWriter that always fails writing body.
+type errWriteResponse struct {
+	*httptest.ResponseRecorder
+	err error
+}
+
+func (w *errWriteResponse) Write([]byte) (int, error) {
+	return 0, w.err
+}
+
+func TestAbortResponse(t *testing.T) {
+	t.Parallel()
+	t.Run("HTTP/1.1 hijackable", func(t *testing.T) {
+		conn := &testConn{}
+		rw := &testHijackResponse{ResponseWriter: httptest.NewRecorder(), conn: conn}
+		r := httptest.NewRequest(http.MethodGet, "http://test.com", nil)
+		abortResponse(rw, r) // Must not panic.
+		tester.AssertEqual(t, true, conn.closed)
+	})
+	t.Run("HTTP/1.1 non-hijackable", func(t *testing.T) {
+		r := httptest.NewRequest(http.MethodGet, "http://test.com", nil)
+		defer func() {
+			tester.AssertEqual(t, any(http.ErrAbortHandler), recover())
+		}()
+		abortResponse(httptest.NewRecorder(), r)
+	})
+	t.Run("HTTP/2", func(t *testing.T) {
+		conn := &testConn{}
+		rw := &testHijackResponse{ResponseWriter: httptest.NewRecorder(), conn: conn}
+		r := httptest.NewRequest(http.MethodGet, "http://test.com", nil)
+		r.Proto, r.ProtoMajor, r.ProtoMinor = "HTTP/2.0", 2, 0
+		defer func() {
+			tester.AssertEqual(t, any(http.ErrAbortHandler), recover())
+			tester.AssertEqual(t, false, conn.closed) // Must not be hijacked.
+		}()
+		abortResponse(rw, r)
+	})
+}
+
 func TestSendResponse(t *testing.T) {
 	t.Parallel()
 	t.Run("simple response", func(t *testing.T) {
@@ -222,12 +261,27 @@ func TestSendResponse(t *testing.T) {
 			ContentLength: 4,
 		}
 		err := sendResponse(w, out)
-		tester.AssertEqualErr(t, &Error{Cause: ErrWriteResponse}, err)
+		tester.AssertEqualErr(t, &Error{Cause: ErrReadResponse}, err)
+		tester.AssertEqual(t, tester.ErrMaxRead, err.Inner)
+		tester.AssertEqual(t, false, err.Writable())
 		tester.AssertEqual(t, http.StatusOK, w.Result().StatusCode)
 		wantHeader := http.Header{"Test": []string{"test"}}
 		tester.AssertDeepEqual(t, wantHeader, w.Result().Header)
 		b, _ := io.ReadAll(w.Result().Body)
 		tester.AssertEqual(t, "tes", string(b))
+	})
+	t.Run("write error", func(t *testing.T) {
+		w := &errWriteResponse{ResponseRecorder: httptest.NewRecorder(), err: io.ErrShortWrite}
+		out := &http.Response{
+			StatusCode:    http.StatusOK,
+			Header:        http.Header{},
+			Body:          io.NopCloser(strings.NewReader("test")),
+			ContentLength: 4,
+		}
+		err := sendResponse(w, out)
+		tester.AssertEqualErr(t, &Error{Cause: ErrWriteResponse}, err)
+		tester.AssertEqual(t, io.ErrShortWrite, err.Inner)
+		tester.AssertEqual(t, false, err.Writable())
 	})
 	t.Run("flush error", func(t *testing.T) {
 		w := httptest.NewRecorder()

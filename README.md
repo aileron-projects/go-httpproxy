@@ -1,4 +1,4 @@
-<!-- markdownlint-disable MD033 MD041 -->
+<!-- markdownlint-disable MD013 MD033 MD041 -->
 
 <div align="center">
 
@@ -18,7 +18,8 @@
 
 - Reverse proxy as a plain `http.Handler`
 - Hooks before and after the round trip to rewrite requests and responses
-- Custom error handler. Errors are passed to it instead of panicking
+- Custom error handler. Errors are passed to it, and HTTP/1.x responses that fail midway
+  are aborted by closing the connection instead of panicking
   (unlike `net/http/httputil.ReverseProxy`, which panics with `http.ErrAbortHandler`)
 - Streaming of requests and responses, including **SSE**, gRPC, NDJSON and chunked responses
 - Protocol upgrades (`101 Switching Protocols`) such as **WebSocket**
@@ -56,12 +57,12 @@ The proxy also sets `Via`, `Forwarded` and `X-Forwarded-*` headers on the backen
 
 `Proxy` implements `http.Handler`. All fields are optional.
 
-| Field           | Description                                                        |
-| :-------------- | :----------------------------------------------------------------- |
-| `Transport`     | `http.RoundTripper` for backend requests. Defaults to `http.DefaultTransport`. |
-| `PreRoundTrip`  | Called before the round trip. Modify `ProxyRequest.Out` here (URL, headers, context, ...). |
+| Field | Description |
+| :--- | :--- |
+| `Transport` | `http.RoundTripper` for backend requests. Defaults to `http.DefaultTransport`. |
+| `PreRoundTrip` | Called before the round trip. Modify `ProxyRequest.Out` here (URL, headers, context, ...). |
 | `PostRoundTrip` | Called after the round trip. Modify the backend response `Out.Res` here. |
-| `ErrorHandler`  | Handles errors while proxying. Defaults to responding `502 Bad Gateway`. |
+| `ErrorHandler` | Handles errors while proxying. Defaults to responding `502 Bad Gateway`. |
 
 Returning a non-nil error from a hook stops proxying and calls `ErrorHandler`.
 See [GoDoc](https://pkg.go.dev/github.com/aileron-projects/go-httpproxy#Proxy) for details.
@@ -98,8 +99,14 @@ proxy.PostRoundTrip = func(in *httpproxy.In, out *httpproxy.Out) error {
 
 ### Custom error handler
 
-`Error.Cause` tells where the error occurred (e.g. `ErrPreRoundTrip`, `ErrRoundTrip`, `ErrClientCanceled`).
+`Error.Cause` tells where the error occurred (e.g. `ErrPreRoundTrip`, `ErrRoundTrip`, `ErrReadResponse`, `ErrClientCanceled`).
 When the response has already been written, `w` is nil and `Writable()` returns false.
+
+If the response fails midway (for example, the backend closes the connection while sending the body),
+the proxy aborts the response after calling `ErrorHandler` so that the client does not treat it as complete.
+For HTTP/1.x, the proxy closes the connection.
+For HTTP/2, it panics with `http.ErrAbortHandler`, which resets the stream.
+Middleware that recovers panics should re-panic `http.ErrAbortHandler`.
 
 ```go
 proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err *httpproxy.Error) {
