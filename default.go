@@ -43,13 +43,32 @@ func RewriteURL(target, tpl *url.URL) {
 	target.Scheme = tpl.Scheme
 	target.User = tpl.User
 	target.Host = tpl.Host
-	target.Path = joinWithByte(tpl.Path, target.Path, '/')
-	target.RawPath = joinWithByte(tpl.RawPath, target.RawPath, '/')
+	target.Path, target.RawPath = joinPath(tpl, target)
 	target.Fragment = tpl.Fragment
 	target.RawFragment = tpl.RawFragment
 	target.RawQuery = joinWithByte(tpl.RawQuery, target.RawQuery, '&')
 	target.ForceQuery = tpl.ForceQuery
 	target.OmitHost = tpl.OmitHost
+}
+
+// joinPath joins the paths of left and right.
+// It returns the joined path and raw path that can be set to
+// [url.URL.Path] and [url.URL.RawPath].
+// The paths are joined in escaped form so that escaped characters
+// such as "%2F" are preserved.
+func joinPath(left, right *url.URL) (path, rawPath string) {
+	escaped := joinWithByte(left.EscapedPath(), right.EscapedPath(), '/')
+	path, err := url.PathUnescape(escaped)
+	if err != nil {
+		// Never happen because EscapedPath always returns valid escaped paths.
+		return joinWithByte(left.Path, right.Path, '/'), ""
+	}
+	// Set RawPath only when it differs from the default encoding of path,
+	// in the same way as [url.URL] does.
+	if escaped != (&url.URL{Path: path}).EscapedPath() {
+		rawPath = escaped
+	}
+	return path, rawPath
 }
 
 func joinWithByte(left, right string, b byte) string {
