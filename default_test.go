@@ -62,14 +62,18 @@ func TestRewriteProxyURL(t *testing.T) {
 		dst, src *url.URL
 		want     *url.URL
 	}{
-		"case1":            {&url.URL{}, parse("example.com"), &url.URL{Path: "example.com"}},
-		"case2":            {&url.URL{}, parse("http://example.com"), &url.URL{Scheme: "http", Host: "example.com"}},
-		"case3":            {&url.URL{}, parse("http://example.com/test"), &url.URL{Scheme: "http", Host: "example.com", Path: "/test"}},
-		"rewrite schema":   {parse("https://example.com"), parse("http://example.com"), &url.URL{Scheme: "http", Host: "example.com"}},
-		"rewrite host":     {parse("http://foo.com"), parse("http://bar.com"), &url.URL{Scheme: "http", Host: "bar.com"}},
-		"rewrite path":     {parse("http://example.com/foo"), parse("http://example.com/bar"), &url.URL{Scheme: "http", Host: "example.com", Path: "/bar/foo"}},
-		"rewrite query":    {parse("http://example.com?foo=alice"), parse("http://example.com?bar=bob"), &url.URL{Scheme: "http", Host: "example.com", RawQuery: "bar=bob&foo=alice"}},
-		"rewrite fragment": {parse("http://example.com#foo"), parse("http://example.com#bar"), &url.URL{Scheme: "http", Host: "example.com", Fragment: "bar"}},
+		"case1":                     {&url.URL{}, parse("example.com"), &url.URL{Path: "example.com"}},
+		"case2":                     {&url.URL{}, parse("http://example.com"), &url.URL{Scheme: "http", Host: "example.com"}},
+		"case3":                     {&url.URL{}, parse("http://example.com/test"), &url.URL{Scheme: "http", Host: "example.com", Path: "/test"}},
+		"rewrite schema":            {parse("https://example.com"), parse("http://example.com"), &url.URL{Scheme: "http", Host: "example.com"}},
+		"rewrite host":              {parse("http://foo.com"), parse("http://bar.com"), &url.URL{Scheme: "http", Host: "bar.com"}},
+		"rewrite path":              {parse("http://example.com/foo"), parse("http://example.com/bar"), &url.URL{Scheme: "http", Host: "example.com", Path: "/bar/foo"}},
+		"rewrite query":             {parse("http://example.com?foo=alice"), parse("http://example.com?bar=bob"), &url.URL{Scheme: "http", Host: "example.com", RawQuery: "bar=bob&foo=alice"}},
+		"rewrite fragment":          {parse("http://example.com#foo"), parse("http://example.com#bar"), &url.URL{Scheme: "http", Host: "example.com", Fragment: "bar"}},
+		"escaped slash in target":   {parse("http://foo.com/a%2Fb"), parse("http://bar.com/api"), &url.URL{Scheme: "http", Host: "bar.com", Path: "/api/a/b", RawPath: "/api/a%2Fb"}},
+		"escaped slash in template": {parse("http://foo.com/foo"), parse("http://bar.com/a%2Fb"), &url.URL{Scheme: "http", Host: "bar.com", Path: "/a/b/foo", RawPath: "/a%2Fb/foo"}},
+		"escaped slash in both":     {parse("http://foo.com/c%2Fd"), parse("http://bar.com/a%2Fb/"), &url.URL{Scheme: "http", Host: "bar.com", Path: "/a/b/c/d", RawPath: "/a%2Fb/c%2Fd"}},
+		"default encoding":          {parse("http://foo.com/a%20b"), parse("http://bar.com/api"), &url.URL{Scheme: "http", Host: "bar.com", Path: "/api/a b"}},
 	}
 	for name, tc := range testCases {
 		t.Run(name, func(t *testing.T) {
