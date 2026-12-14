@@ -57,12 +57,12 @@ The proxy also sets `Via`, `Forwarded` and `X-Forwarded-*` headers on the backen
 
 `Proxy` implements `http.Handler`. All fields are optional.
 
-| Field           | Description                                                        |
-| :-------------- | :----------------------------------------------------------------- |
-| `Transport`     | `http.RoundTripper` for backend requests. Defaults to `http.DefaultTransport`. |
-| `PreRoundTrip`  | Called before the round trip. Modify `ProxyRequest.Out` here (URL, headers, context, ...). |
+| Field | Description |
+| :--- | :--- |
+| `Transport` | `http.RoundTripper` for backend requests. Defaults to `http.DefaultTransport`. |
+| `PreRoundTrip` | Called before the round trip. Modify `ProxyRequest.Out` here (URL, headers, context, ...). |
 | `PostRoundTrip` | Called after the round trip. Modify the backend response `Out.Res` here. |
-| `ErrorHandler`  | Handles errors while proxying. Defaults to responding `502 Bad Gateway`. |
+| `ErrorHandler` | Handles errors while proxying. Defaults to responding `502 Bad Gateway`. |
 
 Returning a non-nil error from a hook stops proxying and calls `ErrorHandler`.
 See [GoDoc](https://pkg.go.dev/github.com/aileron-projects/go-httpproxy#Proxy) for details.
