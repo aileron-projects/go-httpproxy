@@ -2,10 +2,10 @@
 
 ## About
 
-This directory provides an example of proxying websocket.
+This directory provides an example of proxying WebSocket connections.
 
-- [index.html](./index.html): websocket client for testing
-- [main.go](./main.go): runs proxy server and mock websocket server
+- [index.html](./index.html): WebSocket client for testing
+- [main.go](./main.go): runs the proxy server and a mock WebSocket server
 
 ## Run
 
@@ -15,12 +15,12 @@ go run ./main.go
 
 This runs the following servers.
 
-- `localhost:9090/`: mock websocket server
-- `localhost:8080/ws`: expect websocket. proxy server proxies
-- `localhost:8080/`: reverse proxy
+- `localhost:9090/`: mock WebSocket server
+- `localhost:8080/ws`: proxy server that proxies WebSocket connections to `localhost:9090`
+- `localhost:8080/`: file server that serves the client page ([index.html](./index.html))
 
 ## Test
 
-- Access the mock websocket client page at `localhost:8080`
-- Fill a message and submit it
-- Then server answeres to your message
+- Open the client page at `localhost:8080`
+- Enter a message and submit it
+- The server then replies to your message

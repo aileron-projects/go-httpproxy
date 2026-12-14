@@ -6,7 +6,7 @@ import (
 )
 
 // NewProxy returns a new instance of [Proxy] with the given
-// proxy targets. Targets are selected by round-robin algorithm.
+// proxy targets. Targets are selected in round-robin order.
 func NewProxy(targets ...string) (*Proxy, error) {
 	ts := make([]*url.URL, 0, len(targets))
 	for _, t := range targets {
@@ -36,7 +36,9 @@ func NewProxy(targets ...string) (*Proxy, error) {
 	}, nil
 }
 
-// RewriteURL rewrites target url with templated url.
+// RewriteURL rewrites the target URL using the template URL tpl.
+// The scheme, user info, host and fragment are replaced with those of tpl,
+// and the path and query are joined with those of tpl.
 func RewriteURL(target, tpl *url.URL) {
 	target.Scheme = tpl.Scheme
 	target.User = tpl.User

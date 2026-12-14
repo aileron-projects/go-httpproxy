@@ -12,8 +12,8 @@ import (
 
 // httpHeader is the http header.
 // Unlike [http.Header], operations for headers
-// do not check if headers are nil or not
-// and does not apply [http.CanonicalHeaderKey] for keys.
+// do not check whether the header is nil
+// and do not apply [http.CanonicalHeaderKey] for keys.
 // Caller must ensure that the given keys are in canonical form.
 // Use this where performance is important.
 type httpHeader http.Header
@@ -44,8 +44,8 @@ func (h httpHeader) Values(key string) []string {
 
 // SetViaHeader sets the Via header to the h.
 // Via header is defined in RFC9110.
-// proto and by expect the following format.
-// If the given by is empty, default "go-httpproxy" is used.
+// proto and by are expected to be in the following format.
+// If by is empty, the default "go-httpproxy" is used.
 // Setting h["Via"]=nil prevents SetViaHeader from populating the Via header.
 //
 //	proto = received-protocol = [ protocol-name "/" ] protocol-version
@@ -122,7 +122,6 @@ func SetXForwardedHeaders(r *http.Request, h http.Header) {
 
 	setHeader(h, "X-Forwarded-Host", r.Host)
 
-	setHeader(h, "X-Forwarded-Proto", "http")
 	if r.TLS == nil {
 		setHeader(h, "X-Forwarded-Proto", "http")
 	} else {
@@ -204,7 +203,7 @@ func copyTrailers(dst, src http.Header) {
 }
 
 // upgradeType returns the string of protocol to upgrade.
-// "Upgrade" header must be present at most 1 in the given h.
+// The "Upgrade" header must appear at most once in the given h.
 // The header key in the given h must be canonicalized.
 // i.e. "Upgrade" not "upgrade", "Connection" not "connection".
 //

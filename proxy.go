@@ -20,9 +20,9 @@ type ProxyRequest struct {
 	In *http.Request
 	// Out is the request which will be sent by the proxy.
 	// In other words, it is the request to backend.
-	// The Rewrite function may modify or replace this request.
+	// The PreRoundTrip function may modify or replace this request.
 	// Hop-by-hop headers are removed from this request
-	// before Rewrite is called.
+	// before PreRoundTrip is called.
 	Out *http.Request
 }
 
@@ -32,7 +32,7 @@ type In struct {
 	// Req must not be modified.
 	Req *http.Request
 	// Res is the frontend-side response.
-	// Req must not be modified.
+	// Res must not be modified.
 	Res http.ResponseWriter
 }
 
@@ -52,24 +52,24 @@ type Proxy struct {
 	// The transport used to perform proxy requests.
 	// If nil, [net/http.DefaultTransport] is used.
 	Transport http.RoundTripper
-	// PreRoundTrip is called just before roundtrip.
-	// In request must not be modified in the function.
-	// Out request can be modified in the function.
-	// PreRoundTrip can be used for rewriting request url
-	// or changing request context and so on.
-	// Proxy stops proceeding the request when PreRoundTrip
-	// returns non-nil error and calls ErrorHandler.
+	// PreRoundTrip is called just before the round trip.
+	// The In request must not be modified in the function.
+	// The Out request can be modified in the function.
+	// PreRoundTrip can be used for rewriting the request URL,
+	// changing the request context, and so on.
+	// If PreRoundTrip returns a non-nil error, the proxy stops
+	// processing the request and calls ErrorHandler.
 	PreRoundTrip func(*ProxyRequest) error
-	// PostRoundTrip is called just after roundtrip.
+	// PostRoundTrip is called just after the round trip.
 	// The given response is the response from backend.
 	// In and Out requests must not be modified in PostRoundTrip.
 	// In holds the frontend-side request and response.
 	// Out holds the backend-side request and response.
 	PostRoundTrip func(*In, *Out) error
 	// ErrorHandler is the optional error handler.
-	// If non-nil, any errors occurred while proxying is given.
+	// If non-nil, it is called with any error that occurs while proxying.
 	// If nil, a default error handler is used.
-	// The ResponseWriter will be nil when response is not writable.
+	// The ResponseWriter is nil when the response is not writable.
 	ErrorHandler func(http.ResponseWriter, *http.Request, *Error)
 
 	// TODO: Support more fine-grained connection management.
@@ -77,8 +77,8 @@ type Proxy struct {
 }
 
 func (p *Proxy) handleError(w http.ResponseWriter, r *http.Request, err *Error) {
-	// modify the err cause to [ErrClientCanceled] and mark the err non-writable
-	// if the request was canceled.
+	// If the request was canceled, change the error cause to [ErrClientCanceled]
+	// and mark the error as non-writable.
 	if cause := context.Cause(r.Context()); errors.Is(cause, context.Canceled) {
 		err.Cause = ErrClientCanceled
 		err.written = true
@@ -112,7 +112,7 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		outReq = pr.Out // Request may be changed.
 		bodyAfter := outReq.Body
-		if bodyAfter != nil && bodyAfter != bodyBefore { // Check if the request body replaced.
+		if bodyAfter != nil && bodyAfter != bodyBefore { // Check if the request body was replaced.
 			defer bodyAfter.Close() // Close replaced request body.
 		}
 	}
@@ -140,12 +140,12 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		outRes = out.Res // Response may be changed.
 		bodyAfter := outRes.Body
-		if bodyAfter != nil && bodyAfter != bodyBefore { // Check if the request body replaced.
+		if bodyAfter != nil && bodyAfter != bodyBefore { // Check if the response body was replaced.
 			defer bodyAfter.Close() // Close replaced response body.
 		}
 	}
 
-	// Deal with 101 Switching Protocols responses: (WebSocket, h2c, etc)
+	// Deal with 101 Switching Protocols responses (WebSocket, h2c, etc.).
 	if outRes.StatusCode == http.StatusSwitchingProtocols {
 		if err := handleUpgradeResponse(w, outReq, outRes); err != nil {
 			p.handleError(w, r, err)
@@ -158,7 +158,7 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// newProxyRequest returns a new request that should be sent by proxy to backend.
+// newProxyRequest returns a new request to be sent by the proxy to the backend.
 func newProxyRequest(in *http.Request) *http.Request {
 	out := in.Clone(in.Context())
 	out.Host = ""
@@ -214,7 +214,7 @@ func sendResponse(in http.ResponseWriter, out *http.Response) *Error {
 }
 
 // handleUpgradeResponse handles protocol upgrade.
-// This method is called when [net/http.StatusSwitchingProtocols] was detected.
+// This function is called when [net/http.StatusSwitchingProtocols] is detected.
 // See also handleUpgradeResponse function in
 // https://go.dev/src/net/http/httputil/reverseproxy.go
 func handleUpgradeResponse(inRes http.ResponseWriter, outReq *http.Request, outRes *http.Response) *Error {

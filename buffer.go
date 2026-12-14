@@ -26,14 +26,14 @@ var StreamTypes = []string{
 // pool is the buffer pool.
 var pool = sync.Pool{
 	New: func() any {
-		buf := make([]byte, 1<<14) // 16kiB
+		buf := make([]byte, 1<<14) // 16 KiB
 		return &buf
 	},
 }
 
 // copyBuf copies from src to dst.
-// A nil or non-nil error will be sent to the errChan.
-// errChan should be buffered channel to avoid dead locks.
+// The resulting error, which may be nil, is sent to errChan.
+// errChan should be a buffered channel to avoid deadlocks.
 //
 //	errChan := make(chan error, 1)
 func copyBuf(dst io.Writer, src io.Reader, errChan chan<- error) {
@@ -44,8 +44,8 @@ func copyBuf(dst io.Writer, src io.Reader, errChan chan<- error) {
 }
 
 // copyResponseBody copies proxy response body.
-// w should be the frontend response writer and the res
-// should be the response of proxy request.
+// w should be the frontend response writer and res
+// should be the response to the proxy request.
 func copyResponseBody(w http.ResponseWriter, res *http.Response) error {
 	var dst io.Writer = w
 	switch {
@@ -73,19 +73,19 @@ func withImmediateFlushWriter(rw http.ResponseWriter) io.Writer {
 	for {
 		if flusher, ok := fw.(interface{ FlushError() error }); ok {
 			return &immediateFlushWriter{
-				inner: rw, // Use rw, not inner.
+				inner: rw, // Use rw, not fw.
 				flush: flusher.FlushError,
 			}
 		}
 		if flusher, ok := fw.(interface{ Flush() error }); ok {
 			return &immediateFlushWriter{
-				inner: rw, // Use rw, not inner.
+				inner: rw, // Use rw, not fw.
 				flush: flusher.Flush,
 			}
 		}
 		if flusher, ok := fw.(http.Flusher); ok {
 			return &immediateFlushWriter{
-				inner: rw, // Use rw, not inner.
+				inner: rw, // Use rw, not fw.
 				flush: func() error {
 					flusher.Flush()
 					return nil
@@ -100,7 +100,7 @@ func withImmediateFlushWriter(rw http.ResponseWriter) io.Writer {
 	}
 }
 
-// immediateFlushWriter flushes immediately after Write called.
+// immediateFlushWriter flushes immediately after each Write call.
 // The inner writer and flusher must not be nil.
 type immediateFlushWriter struct {
 	inner io.Writer

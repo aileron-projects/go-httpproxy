@@ -24,14 +24,14 @@ func main() {
 		_ = http.ListenAndServe(":9093", http.HandlerFunc(panicHandler))
 	}()
 
-	// Instanciate a proxy.
+	// Instantiate a proxy.
 	backends := []string{"http://localhost:9091", "http://localhost:9092", "http://localhost:9093", "http://localhost:9094"}
 	proxy, err := httpproxy.NewProxy(backends...)
 	if err != nil {
 		panic(err)
 	}
 
-	// Use custom error handler.
+	// Use a custom error handler.
 	proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err *httpproxy.Error) {
 		log.Println("ERROR:", err)
 		if w == nil || !err.Writable() {
@@ -57,13 +57,13 @@ func main() {
 }
 
 func helloHandler(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Contetnt-Type", "text/plain")
+	w.Header().Set("Content-Type", "text/plain")
 	_, _ = w.Write([]byte("hello"))
 }
 func sleepHandler(w http.ResponseWriter, r *http.Request) {
 	log.Println("handler sleeps 3s!!")
 	time.Sleep(3 * time.Second)
-	w.Header().Set("Contetnt-Type", "text/plain")
+	w.Header().Set("Content-Type", "text/plain")
 	_, _ = w.Write([]byte("slept"))
 }
 

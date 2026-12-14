@@ -19,7 +19,7 @@ func main() {
 		log.Println("SSE server closed")
 	}()
 
-	// Instanciate a proxy.
+	// Instantiate a proxy.
 	proxy, err := httpproxy.NewProxy("http://localhost:9090")
 	if err != nil {
 		panic(err)

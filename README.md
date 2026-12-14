@@ -12,7 +12,7 @@
 
 # go-httpproxy
 
-**Flexible and powerful http proxy library for Go.**
+**Flexible and powerful HTTP proxy library for Go.**
 
 ## Features
 

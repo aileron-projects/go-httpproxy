@@ -11,7 +11,7 @@ import (
 )
 
 func main() {
-	// Run SSE server as backend.
+	// Run WebSocket server as backend.
 	go func() {
 		log.Println("WebSocket server is listening at: localhost:9090")
 		if err := http.ListenAndServe(":9090", websocket.Handler(websocketHandler)); err != nil && err != http.ErrServerClosed {
@@ -20,7 +20,7 @@ func main() {
 		log.Println("WebSocket server closed")
 	}()
 
-	// Instanciate a proxy.
+	// Instantiate a proxy.
 	proxy, err := httpproxy.NewProxy("http://localhost:9090")
 	if err != nil {
 		panic(err)

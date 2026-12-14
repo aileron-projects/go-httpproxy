@@ -21,13 +21,13 @@ type Error struct {
 	Inner  error  // Inner is the inner error.
 	Cause  error  // Cause is the error cause in the proxy.
 	Detail string // Detail is the error detail.
-	// written indicates that the response has already written.
+	// written indicates that the response has already been written.
 	// Any error response must not be written to response writer.
 	written bool
 }
 
 // Writable reports if an error response is writable to the ResponseWriter.
-// Do not write status code or bodies to ResponseWriter in error handler when false.
+// When false, the error handler must not write a status code or body to the ResponseWriter.
 func (e *Error) Writable() bool {
 	return !e.written
 }

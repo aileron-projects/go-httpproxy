@@ -18,7 +18,7 @@ func main() {
 		log.Println("rest-api server closed")
 	}()
 
-	// Instanciate a proxy.
+	// Instantiate a proxy.
 	proxy, err := httpproxy.NewProxy("http://localhost:9090")
 	if err != nil {
 		panic(err)
@@ -35,7 +35,7 @@ func restHandler(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		log.Println(err)
 	}
-	w.Header().Set("Contetnt-Type", "text/plain")
+	w.Header().Set("Content-Type", "text/plain")
 	_, _ = w.Write([]byte("========== request dump ==========\n"))
 	_, _ = w.Write(dump)
 	_, _ = w.Write([]byte("\n"))
