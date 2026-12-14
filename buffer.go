@@ -46,7 +46,10 @@ func copyBuf(dst io.Writer, src io.Reader, errChan chan<- error) {
 // copyResponseBody copies proxy response body.
 // w should be the frontend response writer and res
 // should be the response to the proxy request.
-func copyResponseBody(w http.ResponseWriter, res *http.Response) error {
+// It returns readErr when reading the response body from the backend failed
+// and writeErr when writing it to the frontend failed.
+// At most one of them is non-nil.
+func copyResponseBody(w http.ResponseWriter, res *http.Response) (readErr, writeErr error) {
 	var dst io.Writer = w
 	switch {
 	case res.ContentLength < 0:
@@ -59,10 +62,29 @@ func copyResponseBody(w http.ResponseWriter, res *http.Response) error {
 			dst = withImmediateFlushWriter(w) // Stream content types.
 		}
 	}
+	src := &errRecordReader{inner: res.Body}
 	buf := *pool.Get().(*[]byte)
 	defer pool.Put(&buf)
-	_, err := io.CopyBuffer(dst, res.Body, buf)
-	return err
+	_, err := io.CopyBuffer(dst, src, buf)
+	if src.err != nil {
+		return src.err, nil
+	}
+	return nil, err
+}
+
+// errRecordReader records the first non-EOF error returned from the inner reader.
+// It is used for distinguishing read errors from write errors in [io.Copy].
+type errRecordReader struct {
+	inner io.Reader
+	err   error
+}
+
+func (r *errRecordReader) Read(p []byte) (int, error) {
+	n, err := r.inner.Read(p)
+	if err != nil && err != io.EOF && r.err == nil {
+		r.err = err
+	}
+	return n, err
 }
 
 // withImmediateFlushWriter wraps the [net/http.ResponseWriter] with

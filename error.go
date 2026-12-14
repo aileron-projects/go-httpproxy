@@ -9,6 +9,7 @@ var (
 	ErrPostRoundTrip    = errors.New("post round-trip hook failed")
 	ErrClientCanceled   = errors.New("client canceled request")
 	ErrRoundTrip        = errors.New("round-trip failed")
+	ErrReadResponse     = errors.New("reading response from backend failed")
 	ErrWriteResponse    = errors.New("writing response to client failed")
 	ErrFlushResponse    = errors.New("flushing response to client failed")
 	ErrProtocolMismatch = errors.New("protocol switch: protocols mismatch")

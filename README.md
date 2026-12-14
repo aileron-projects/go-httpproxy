@@ -18,7 +18,8 @@
 
 - Reverse proxy as a plain `http.Handler`
 - Hooks before and after the round trip to rewrite requests and responses
-- Custom error handler. Errors are passed to it instead of panicking
+- Custom error handler. Errors are passed to it, and HTTP/1.x responses that fail midway
+  are aborted by closing the connection instead of panicking
   (unlike `net/http/httputil.ReverseProxy`, which panics with `http.ErrAbortHandler`)
 - Streaming of requests and responses, including **SSE**, gRPC, NDJSON and chunked responses
 - Protocol upgrades (`101 Switching Protocols`) such as **WebSocket**
@@ -98,8 +99,14 @@ proxy.PostRoundTrip = func(in *httpproxy.In, out *httpproxy.Out) error {
 
 ### Custom error handler
 
-`Error.Cause` tells where the error occurred (e.g. `ErrPreRoundTrip`, `ErrRoundTrip`, `ErrClientCanceled`).
+`Error.Cause` tells where the error occurred (e.g. `ErrPreRoundTrip`, `ErrRoundTrip`, `ErrReadResponse`, `ErrClientCanceled`).
 When the response has already been written, `w` is nil and `Writable()` returns false.
+
+If the response fails midway (for example, the backend closes the connection while sending the body),
+the proxy aborts the response after calling `ErrorHandler` so that the client does not treat it as complete.
+For HTTP/1.x, the proxy closes the connection.
+For HTTP/2, it panics with `http.ErrAbortHandler`, which resets the stream.
+Middleware that recovers panics should re-panic `http.ErrAbortHandler`.
 
 ```go
 proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err *httpproxy.Error) {

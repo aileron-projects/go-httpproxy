@@ -70,6 +70,14 @@ type Proxy struct {
 	// If non-nil, it is called with any error that occurs while proxying.
 	// If nil, a default error handler is used.
 	// The ResponseWriter is nil when the response is not writable.
+	//
+	// If an error occurs after the response to the client has been started,
+	// the proxy aborts the response after calling ErrorHandler so that
+	// the client does not treat the incomplete response as complete.
+	// For HTTP/1.x, the proxy hijacks and closes the connection.
+	// For HTTP/2, or when the connection cannot be hijacked,
+	// the proxy panics with [net/http.ErrAbortHandler].
+	// Middleware that recovers panics should re-panic [net/http.ErrAbortHandler].
 	ErrorHandler func(http.ResponseWriter, *http.Request, *Error)
 
 	// TODO: Support more fine-grained connection management.
@@ -155,7 +163,30 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	if err := sendResponse(w, outRes); err != nil {
 		p.handleError(w, r, err)
+		if !err.Writable() {
+			// The response was sent partially.
+			// Abort it so that the client does not treat it as complete.
+			abortResponse(w, r)
+		}
 	}
+}
+
+// abortResponse aborts the response that has already been started
+// so that the client can detect that the response is incomplete.
+// For HTTP/1.x, it closes the connection using [http.Hijacker]
+// so that the terminating chunk is not sent.
+// For HTTP/2 and later, or if the connection cannot be hijacked,
+// it panics with [http.ErrAbortHandler], which makes the server
+// reset the stream (or close the connection) without logging the panic.
+func abortResponse(w http.ResponseWriter, r *http.Request) {
+	if r.ProtoMajor == 1 {
+		conn, _, err := http.NewResponseController(w).Hijack()
+		if err == nil {
+			_ = conn.Close()
+			return
+		}
+	}
+	panic(http.ErrAbortHandler)
 }
 
 // newProxyRequest returns a new request to be sent by the proxy to the backend.
@@ -197,8 +228,12 @@ func sendResponse(in http.ResponseWriter, out *http.Response) *Error {
 		in.Header().Add("Trailer", strings.Join(announcedTrailerKeys, ", "))
 	}
 	in.WriteHeader(out.StatusCode)
-	if err := copyResponseBody(in, out); err != nil {
-		return &Error{Inner: err, Cause: ErrWriteResponse, written: true}
+	readErr, writeErr := copyResponseBody(in, out)
+	if readErr != nil {
+		return &Error{Inner: readErr, Cause: ErrReadResponse, written: true}
+	}
+	if writeErr != nil {
+		return &Error{Inner: writeErr, Cause: ErrWriteResponse, written: true}
 	}
 
 	_ = out.Body.Close() // Close before populating trailers.
