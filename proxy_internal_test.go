@@ -112,6 +112,15 @@ func TestNewProxyRequest(t *testing.T) {
 		tester.AssertDeepEqual(t, wantHeader, got.Header)
 		tester.AssertEqual(t, nil, got.Body)
 	})
+	t.Run("connection close", func(t *testing.T) {
+		r := httptest.NewRequest(http.MethodGet, "http://localhost:99999/test", nil)
+		r.Header.Set("Connection", "close")
+		r.Close = true
+		got := newProxyRequest(r)
+		tester.AssertEqual(t, false, got.Close)
+		tester.AssertEqual(t, "", got.Header.Get("Connection"))
+		tester.AssertEqual(t, true, r.Close) // The original request must not be modified.
+	})
 	t.Run("nil header", func(t *testing.T) {
 		r := httptest.NewRequest(http.MethodPost, "http://localhost:99999/test", nil)
 		r.Header = nil

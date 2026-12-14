@@ -193,6 +193,9 @@ func abortResponse(w http.ResponseWriter, r *http.Request) {
 func newProxyRequest(in *http.Request) *http.Request {
 	out := in.Clone(in.Context())
 	out.Host = ""
+	// The client's "Connection: close" is hop-by-hop.
+	// Do not propagate it to the backend so that the backend connection can be reused.
+	out.Close = false
 	if in.ContentLength == 0 {
 		out.Body = nil // Issue 16036: nil Body for http.Transport retries
 	}
