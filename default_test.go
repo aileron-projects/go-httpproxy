@@ -25,9 +25,10 @@ func TestNewProxy(t *testing.T) {
 		targets []string
 		err     error
 	}{
-		"single":   {targets: []string{"http://test.com"}, err: nil},
-		"multiple": {targets: []string{"http://test1.com", "http://test2.com"}, err: nil},
-		"error":    {targets: []string{"%http://test.com"}, err: &url.Error{Op: "parse", URL: "%http://test.com"}},
+		"single":    {targets: []string{"http://test.com"}, err: nil},
+		"multiple":  {targets: []string{"http://test1.com", "http://test2.com"}, err: nil},
+		"error":     {targets: []string{"%http://test.com"}, err: &url.Error{Op: "parse", URL: "%http://test.com"}},
+		"no target": {targets: nil, err: errors.New("go-httpproxy/httpproxy: no proxy target is given")},
 	}
 	for name, tc := range testCases {
 		t.Run(name, func(t *testing.T) {
