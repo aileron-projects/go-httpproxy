@@ -305,13 +305,55 @@ func handleUpgradeResponse(inRes http.ResponseWriter, outReq *http.Request, outR
 		return &Error{Inner: err, Cause: ErrFlushResponse, written: true}
 	}
 
+	// Copy data in both directions.
+	// When one direction reaches EOF, the EOF is propagated to the peer
+	// by half-closing the connection so that the other direction can still finish.
+	// When one direction fails, or the connection cannot be half-closed,
+	// return immediately so that both connections are closed by the deferred calls.
+	// The buffer size 2 lets the remaining goroutine exit without being blocked.
 	errChan := make(chan error, 2)
-	go copyBuf(frontConn, backConn, errChan)
-	go copyBuf(backConn, frontConn, errChan)
-	err1 := <-errChan // Wait for one copyBuf call to finish.
-	err2 := <-errChan // Wait for the other copyBuf call to finish.
-	if err := cmp.Or(err1, err2); err != nil {
+	go func() { errChan <- copyAndCloseWrite(frontConn, backConn) }()
+	go func() { errChan <- copyAndCloseWrite(backConn, frontConn) }()
+	err = <-errChan
+	if err == nil {
+		err = <-errChan // Half-closed. Wait for the other direction to finish.
+	}
+	if err != nil && err != errNoHalfClose {
 		return &Error{Inner: err, Cause: ErrBidirectionalCom, written: true}
+	}
+	return nil
+}
+
+// errNoHalfClose is returned from [copyAndCloseWrite] when
+// the copy finished successfully but dst could not be half-closed.
+var errNoHalfClose = errors.New("connection cannot be half-closed")
+
+// copyAndCloseWrite copies from src to dst until src reaches EOF
+// and then half-closes dst to propagate the EOF to the peer.
+// It returns errNoHalfClose if dst does not support CloseWrite
+// or CloseWrite failed.
+//
+// dst is expected to be one of the following types, all of which implement CloseWrite.
+//   - Frontend: the connection hijacked from [net/http.ResponseWriter],
+//     which is [*net.TCPConn] for plain HTTP or [*crypto/tls.Conn] for HTTPS.
+//   - Backend: the body of the 101 Switching Protocols response returned from
+//     [net/http.Transport], which is an unexported type in net/http.
+//     Its CloseWrite calls CloseWrite of the underlying [*net.TCPConn] or
+//     [*crypto/tls.Conn], or returns an error wrapping [net/http.ErrNotSupported]
+//     if it is not available.
+//
+// Note that CloseWrite of [*crypto/tls.Conn] sends a close_notify alert
+// but does not half-close the underlying TCP connection.
+// Other types, for example connections from a custom [net/http.RoundTripper]
+// or dialer, may not implement CloseWrite. In that case, errNoHalfClose is returned
+// and the caller closes both connections instead of half-closing.
+func copyAndCloseWrite(dst io.Writer, src io.Reader) error {
+	if err := copyBuf(dst, src); err != nil {
+		return err
+	}
+	cw, ok := dst.(interface{ CloseWrite() error })
+	if !ok || cw.CloseWrite() != nil {
+		return errNoHalfClose
 	}
 	return nil
 }
