@@ -1,13 +1,18 @@
 package httpproxy
 
 import (
+	"errors"
 	"net/url"
 	"sync"
 )
 
 // NewProxy returns a new instance of [Proxy] with the given
 // proxy targets. Targets are selected in round-robin order.
+// At least one target must be given. Otherwise, an error is returned.
 func NewProxy(targets ...string) (*Proxy, error) {
+	if len(targets) == 0 {
+		return nil, errors.New("go-httpproxy/httpproxy: no proxy target is given")
+	}
 	ts := make([]*url.URL, 0, len(targets))
 	for _, t := range targets {
 		u, err := url.Parse(t)
